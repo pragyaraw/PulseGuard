@@ -1,0 +1,232 @@
+{
+  "fit_diagnostics": {
+    "model_family": "negative_binomial",
+    "dispersion_ratio": 2.128,
+    "alpha": 0.1341,
+    "n_train_windows": 3629
+  },
+  "split": {
+    "train_windows": 3629,
+    "test_windows": 1210,
+    "test_start": "2026-07-17 19:11:44.817707",
+    "injected_events": 13
+  },
+  "metrics": {
+    "track": "SYNTHETIC STRESS TEST (controlled, not real-world)",
+    "n_windows": 1210,
+    "n_positive": 55,
+    "precision": 0.4681,
+    "recall": 0.8,
+    "f1": 0.5906,
+    "pr_auc": 0.3822,
+    "false_positive_rate": 0.0433,
+    "alert_count": 94,
+    "true_positives": 44,
+    "false_positives": 50,
+    "false_negatives": 11,
+    "detection_latency_minutes": 4.25,
+    "pr_curve": [
+      {
+        "precision": 0.0455,
+        "recall": 1.0
+      },
+      {
+        "precision": 0.0554,
+        "recall": 0.9455
+      },
+      {
+        "precision": 0.0557,
+        "recall": 0.9455
+      },
+      {
+        "precision": 0.0572,
+        "recall": 0.9455
+      },
+      {
+        "precision": 0.0597,
+        "recall": 0.9455
+      },
+      {
+        "precision": 0.0627,
+        "recall": 0.9455
+      },
+      {
+        "precision": 0.0651,
+        "recall": 0.9273
+      },
+      {
+        "precision": 0.0656,
+        "recall": 0.8909
+      },
+      {
+        "precision": 0.0668,
+        "recall": 0.8545
+      },
+      {
+        "precision": 0.0694,
+        "recall": 0.8182
+      },
+      {
+        "precision": 0.0754,
+        "recall": 0.8182
+      },
+      {
+        "precision": 0.0799,
+        "recall": 0.7818
+      },
+      {
+        "precision": 0.0837,
+        "recall": 0.7636
+      },
+      {
+        "precision": 0.0946,
+        "recall": 0.7636
+      },
+      {
+        "precision": 0.1085,
+        "recall": 0.7636
+      },
+      {
+        "precision": 0.1232,
+        "recall": 0.7636
+      },
+      {
+        "precision": 0.1405,
+        "recall": 0.7636
+      },
+      {
+        "precision": 0.153,
+        "recall": 0.7455
+      },
+      {
+        "precision": 0.1695,
+        "recall": 0.7273
+      },
+      {
+        "precision": 0.1931,
+        "recall": 0.7091
+      },
+      {
+        "precision": 0.2131,
+        "recall": 0.7091
+      },
+      {
+        "precision": 0.2321,
+        "recall": 0.7091
+      },
+      {
+        "precision": 0.2549,
+        "recall": 0.7091
+      },
+      {
+        "precision": 0.2766,
+        "recall": 0.7091
+      },
+      {
+        "precision": 0.2879,
+        "recall": 0.6909
+      },
+      {
+        "precision": 0.2984,
+        "recall": 0.6727
+      },
+      {
+        "precision": 0.3077,
+        "recall": 0.6545
+      },
+      {
+        "precision": 0.313,
+        "recall": 0.6545
+      },
+      {
+        "precision": 0.28,
+        "recall": 0.5091
+      },
+      {
+        "precision": 0.2842,
+        "recall": 0.4909
+      },
+      {
+        "precision": 0.2889,
+        "recall": 0.4727
+      },
+      {
+        "precision": 0.3151,
+        "recall": 0.4182
+      },
+      {
+        "precision": 0.3226,
+        "recall": 0.3636
+      },
+      {
+        "precision": 0.38,
+        "recall": 0.3455
+      },
+      {
+        "precision": 0.45,
+        "recall": 0.3273
+      },
+      {
+        "precision": 0.4545,
+        "recall": 0.2727
+      },
+      {
+        "precision": 0.5833,
+        "recall": 0.2545
+      },
+      {
+        "precision": 0.6875,
+        "recall": 0.2
+      },
+      {
+        "precision": 0.7778,
+        "recall": 0.1273
+      },
+      {
+        "precision": 0.8571,
+        "recall": 0.1091
+      },
+      {
+        "precision": 1.0,
+        "recall": 0.0909
+      },
+      {
+        "precision": 1.0,
+        "recall": 0.0364
+      }
+    ]
+  },
+  "ablation": [
+    {
+      "model": "Naive global threshold (mean + 3std, no seasonality)",
+      "precision": 0.2277,
+      "recall": 0.8364,
+      "false_positive_rate": 0.1351,
+      "alerts": 202
+    },
+    {
+      "model": "Seasonality-aware (count anomaly only)",
+      "precision": 0.2066,
+      "recall": 0.9091,
+      "false_positive_rate": 0.1662,
+      "alerts": 242
+    },
+    {
+      "model": "Dual-gate (count anomaly + value shift)",
+      "precision": 0.4681,
+      "recall": 0.8,
+      "false_positive_rate": 0.0433,
+      "alerts": 94
+    }
+  ],
+  "cost_of_being_wrong": {
+    "false_positive_count": 50,
+    "review_cost_per_alert": 150.0,
+    "total_false_positive_cost": 7500.0,
+    "false_negative_count": 11,
+    "estimated_loss_per_missed_burst": 25000.0,
+    "total_false_negative_cost": 275000.0,
+    "total_cost_of_errors": 282500.0,
+    "true_positives_caught": 44
+  }
+}
