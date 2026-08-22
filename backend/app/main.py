@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import dashboard, detection, evaluation, health, incidents, simulation, transactions, websocket
+from app.api import dashboard, detection, detection_results, evaluation, health, incidents, simulation, transactions, websocket
 from app.config import get_settings
 from app.database.session import Base, engine
 
@@ -27,6 +27,7 @@ app.include_router(health.router)
 app.include_router(dashboard.router)
 app.include_router(transactions.router)
 app.include_router(detection.router)
+app.include_router(detection_results.router)
 app.include_router(simulation.router)
 app.include_router(incidents.router)
 app.include_router(evaluation.router)
