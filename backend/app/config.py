@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -22,6 +23,20 @@ class Settings(BaseSettings):
     gemini_api_key: str | None = None
 
     cors_origins: list[str] = ["http://localhost:5173", "http://localhost:3000"]
+
+    # Explicit override for where data/{raw,processed,demo} lives. Left unset
+    # by default, which resolves to <project root>/data -- correct for local
+    # dev, where backend/ is a subdirectory of the project root. Docker's
+    # build context flattens backend/'s contents into /app, one level
+    # shallower than local, so docker-compose.yml sets this explicitly to
+    # /app/data (matching its volume mount) rather than relying on the same
+    # parent-hop count to happen to work in both layouts.
+    data_dir: str | None = None
+
+    def resolved_data_dir(self) -> Path:
+        if self.data_dir:
+            return Path(self.data_dir)
+        return Path(__file__).resolve().parent.parent.parent / "data"
 
 
 @lru_cache

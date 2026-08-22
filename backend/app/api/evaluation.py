@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import time
 from dataclasses import asdict
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
@@ -15,10 +14,12 @@ from app.models.orm import EvaluationRun
 router = APIRouter(prefix="/api/evaluation", tags=["evaluation"])
 settings = get_settings()
 
-KAGGLE_CSV_PATH = Path(__file__).resolve().parents[3] / "data" / "raw" / "creditcard.csv"
-
 _CACHE_TTL_SECONDS = 300
 _cache: dict[str, tuple[float, dict]] = {}
+
+
+def _kaggle_csv_path() -> str:
+    return str(get_settings().resolved_data_dir() / "raw" / "creditcard.csv")
 
 
 def _run_and_cache(db: Session, merchant_id: str, force: bool = False) -> dict:
@@ -27,7 +28,7 @@ def _run_and_cache(db: Session, merchant_id: str, force: bool = False) -> dict:
         return cached[1]
 
     synthetic = run_synthetic_stress_evaluation()
-    real = run_real_label_evaluation(str(KAGGLE_CSV_PATH))
+    real = run_real_label_evaluation(_kaggle_csv_path())
 
     synthetic_json = {**synthetic, "metrics": asdict(synthetic["metrics"])}
     row = EvaluationRun(
