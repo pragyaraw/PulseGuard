@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 data/raw/*.csv
+data/processed/*.pkl
 .env
 dist/
 build/
