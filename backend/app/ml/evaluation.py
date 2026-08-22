@@ -390,3 +390,53 @@ def run_synthetic_stress_evaluation(
         "ablation": ablation,
         "cost_of_being_wrong": cost,
     }
+
+
+def run_real_label_evaluation(csv_path: str, thresholds: DetectionThresholds | None = None) -> dict | None:
+    """
+    Real-label track: only runs if a Kaggle Credit Card Fraud CSV is
+    present locally (not fetched automatically — that dataset requires a
+    Kaggle account and this sandbox cannot reach kaggle.com). Returns None
+    if the file isn't there, so callers can skip this track gracefully
+    rather than crash the demo.
+    """
+    import os
+
+    from app.ml.data_generator import load_kaggle_creditcard_csv
+
+    if not os.path.exists(csv_path):
+        return None
+
+    raw = load_kaggle_creditcard_csv(csv_path)
+    split = chronological_split(raw, train_frac=0.6, val_frac=0.2)
+
+    train_windows = to_windows(split.train, window_minutes=5)
+    model = SeasonalityBaseline()
+    diagnostics = model.fit(train_windows)
+
+    test_windows = to_windows(split.test, window_minutes=5)
+    true_labels = label_windows_from_real_fraud(test_windows, split.test)
+
+    detector = DualGateDetector(model, thresholds or DetectionThresholds())
+    full_history = pd.concat([split.train, split.val, split.test], ignore_index=True).sort_values("timestamp")
+    results = detector.score_all(test_windows, full_history, baseline_window_count=400)
+
+    metrics = evaluate_track("REAL LABELED EVALUATION (Kaggle Credit Card Fraud)", results, true_labels, events=None)
+    ablation = run_ablation(test_windows, train_windows, results, true_labels)
+
+    return {
+        "fit_diagnostics": {
+            "model_family": diagnostics.model_family,
+            "dispersion_ratio": round(diagnostics.dispersion_ratio, 3),
+            "alpha": round(diagnostics.alpha, 4),
+            "n_train_windows": diagnostics.n_windows,
+        },
+        "split": {"train_windows": len(train_windows), "test_windows": len(test_windows)},
+        "metrics": metrics,
+        "ablation": ablation,
+        "caveat": (
+            "Real Kaggle fraud labels are scattered card-level fraud, not temporally "
+            "clustered bursts — recall here is expected to be lower than the synthetic "
+            "stress track. That is the dataset's shape, not a detector weakness."
+        ),
+    }
