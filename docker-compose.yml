@@ -8,7 +8,13 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      # Host side moved off the default 5432 -- that's commonly already
+      # taken by a local Postgres install on dev machines. The app itself
+      # never uses this host mapping; backend/worker talk to Postgres over
+      # the internal Docker network at postgres:5432 regardless of what's
+      # mapped here. This only matters if you want to connect a local
+      # psql/GUI client to the containerized database from your host.
+      - "5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U pulseguard -d pulseguard"]
       interval: 5s
