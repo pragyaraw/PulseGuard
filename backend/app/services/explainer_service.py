@@ -31,16 +31,17 @@ def deterministic_explanation(incident: Incident) -> str:
         f"{incident.expected_count:.0f} for this time window ({incident.count_ratio:.1f}x). "
         f"Median order value {direction} from \u20b9{incident.baseline_median:,.0f} to "
         f"\u20b9{incident.current_median:,.0f} (KS statistic {incident.ks_statistic:.2f}), "
-        f"a statistically significant shift in order-value distribution. "
-        f"Both detection gates passed \u2014 volume anomaly and value-distribution shift \u2014 "
-        f"producing a {incident.severity} fraud-spike alert (risk score {incident.risk_score}/100)."
+        f"a real shift in order value distribution. "
+        f"Both detection gates passed: volume anomaly and value distribution shift. "
+        f"That produced a {incident.severity} fraud spike alert with a risk score of "
+        f"{incident.risk_score} out of 100."
     )
 
 
 _EVIDENCE_PROMPT_TEMPLATE = """You are writing a one-paragraph explanation for a merchant fraud dashboard.
 You are given ALREADY-COMPUTED evidence for a flagged incident. Rephrase it clearly and concisely
 for a non-technical merchant. Do NOT add any fact not present below. Do NOT change or re-evaluate
-the fraud determination \u2014 it was already decided by a statistical model; your only job is prose.
+the fraud determination, it was already decided by a statistical model; your only job is prose.
 
 Evidence:
 - Observed transactions in window: {observed_count}
@@ -48,11 +49,13 @@ Evidence:
 - Volume ratio: {count_ratio:.1f}x
 - Baseline median order value: \u20b9{baseline_median:,.0f}
 - Current window median order value: \u20b9{current_median:,.0f}
-- KS statistic (value-distribution shift magnitude): {ks_statistic:.2f}
+- KS statistic (value distribution shift magnitude): {ks_statistic:.2f}
 - Severity: {severity}
 - Risk score: {risk_score}/100
 
-Write 2-3 sentences, no preamble, no markdown."""
+Write 2-3 short, plain sentences, no preamble, no markdown. Write like a person, not
+like marketing copy: no em dashes, no phrases like "AI powered" or "cutting edge",
+no hyphens unless truly needed."""
 
 
 def _evidence_prompt(incident: Incident) -> str:

@@ -60,6 +60,14 @@ services:
       DATA_DIR: /app/data
     volumes:
       - ./data:/app/data
+    # The image's built-in HEALTHCHECK (from backend/Dockerfile) pings the
+    # FastAPI server on :8000 -- worker runs celery instead, nothing is
+    # listening there, so that healthcheck would always report "unhealthy"
+    # even though the worker process itself is fine. Disabled here since it
+    # doesn't apply to this service.
+    healthcheck:
+      disable: true
+    restart: unless-stopped
     depends_on:
       postgres:
         condition: service_healthy
@@ -70,6 +78,7 @@ services:
     build: ./frontend
     ports:
       - "3000:80"
+    restart: unless-stopped
     depends_on:
       - backend
 

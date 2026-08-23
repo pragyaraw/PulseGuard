@@ -10,7 +10,16 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
-import { Loader2, Play, ShieldAlert, Zap } from 'lucide-react'
+import {
+  Activity,
+  Clock,
+  Loader2,
+  MessageCircleQuestion,
+  Play,
+  ShieldAlert,
+  SplitSquareVertical,
+  Zap,
+} from 'lucide-react'
 import { api } from '../services/api'
 import { KpiCard } from '../components/KpiCard'
 import { PulseLine } from '../components/PulseLine'
@@ -23,6 +32,21 @@ const RANGE_OPTIONS = [
   { label: '24h', minutes: 1440 },
   { label: '7d', minutes: 10080 },
 ]
+
+const VALUE_POINTS = [
+  { icon: Activity, text: 'Detect unusual transaction bursts' },
+  { icon: SplitSquareVertical, text: 'Separate fraud from legitimate demand' },
+  { icon: MessageCircleQuestion, text: 'Explain why an incident was raised' },
+]
+
+function StatusItem({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <div className="text-[11px] uppercase tracking-wide text-cream-dim">{label}</div>
+      <div className="mt-0.5 text-sm text-cream">{value}</div>
+    </div>
+  )
+}
 
 export function Overview() {
   const [summary, setSummary] = useState<DashboardSummary | null>(null)
@@ -95,18 +119,39 @@ export function Overview() {
     }
   }
 
+  const engineStatus = error ? 'Needs attention' : summary ? 'Operational' : 'Starting up'
+  const lastRun = summary?.last_detection_run_at
+    ? new Date(summary.last_detection_run_at).toLocaleString(undefined, {
+        month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+      })
+    : 'Not run yet'
+
   return (
     <div className="mx-auto max-w-6xl px-8 py-10">
       {/* Hero */}
       <div className="rounded-2xl border border-ink-line bg-ink-raised px-8 py-10">
-        <div className="text-xs uppercase tracking-[0.2em] text-amber">AI fraud intelligence</div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs uppercase tracking-[0.2em] text-amber">Fraud detection</div>
+          <span className="rounded-full border border-ink-line px-2.5 py-0.5 text-xs text-cream-dim">
+            Demo data
+          </span>
+        </div>
         <h1 className="mt-3 max-w-xl font-display text-4xl font-medium leading-tight text-cream">
           Know when transaction behavior stops looking normal.
         </h1>
         <p className="mt-3 max-w-lg text-sm text-cream-dim">
-          PulseGuard learns {summary?.merchant_name ?? 'this merchant'}&apos;s normal transaction rhythm
-          and flags statistically abnormal bursts &mdash; while leaving real demand spikes alone.
+          PulseGuard learns {summary?.merchant_name ?? 'this merchant'}&apos;s normal transaction rhythm.
+          Find unusual bursts without flagging normal demand spikes.
         </p>
+
+        <div className="mt-5 flex flex-wrap gap-x-8 gap-y-2">
+          {VALUE_POINTS.map(({ icon: Icon, text }) => (
+            <div key={text} className="flex items-center gap-2 text-sm text-cream-dim">
+              <Icon size={15} className="text-amber" />
+              {text}
+            </div>
+          ))}
+        </div>
 
         <div className="mt-6">
           <PulseLine width={720} height={140} spikeAt={spikeAt} />
@@ -139,6 +184,20 @@ export function Overview() {
           </button>
         </div>
         {error && <div className="mt-4 text-sm text-ember">{error}</div>}
+
+        {/* System status strip */}
+        <div className="mt-8 grid grid-cols-2 gap-4 border-t border-ink-line pt-5 md:grid-cols-4">
+          <div className="flex items-start gap-2">
+            <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${error ? 'bg-ember' : 'bg-moss'}`} />
+            <StatusItem label="Detection engine" value={engineStatus} />
+          </div>
+          <div className="flex items-start gap-2">
+            <Clock size={13} className="mt-0.5 shrink-0 text-cream-dim" />
+            <StatusItem label="Last detection run" value={lastRun} />
+          </div>
+          <StatusItem label="Detection method" value="Seasonal baseline plus value check" />
+          <StatusItem label="Environment" value="Synthetic demo data" />
+        </div>
       </div>
 
       {/* KPIs */}
@@ -151,13 +210,13 @@ export function Overview() {
         />
         <KpiCard
           label="Precision"
-          value={summary?.precision != null ? `${(summary.precision * 100).toFixed(1)}%` : '—'}
+          value={summary?.precision != null ? `${(summary.precision * 100).toFixed(1)}%` : 'N/A'}
           accent="amber"
           hint="synthetic stress test"
         />
         <KpiCard
-          label="False-positive rate"
-          value={summary?.false_positive_rate != null ? `${(summary.false_positive_rate * 100).toFixed(2)}%` : '—'}
+          label="False positive rate"
+          value={summary?.false_positive_rate != null ? `${(summary.false_positive_rate * 100).toFixed(2)}%` : 'N/A'}
           accent="amber"
           hint="synthetic stress test"
         />
@@ -166,7 +225,7 @@ export function Overview() {
       {/* Volume chart */}
       <div className="mt-6 rounded-xl border border-ink-line bg-ink-raised p-5">
         <div className="flex items-center justify-between">
-          <div className="text-sm font-medium text-cream">Observed vs. expected volume</div>
+          <div className="text-sm font-medium text-cream">Observed vs expected volume</div>
           <div className="flex gap-1 rounded-lg border border-ink-line p-0.5">
             {RANGE_OPTIONS.map((opt) => (
               <button

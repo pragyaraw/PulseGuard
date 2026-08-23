@@ -17,7 +17,7 @@ export function Sidebar({ merchantName, connected }: { merchantName: string; con
         <div className="font-display text-xl font-semibold tracking-tight text-cream">
           Pulse<span className="text-amber">Guard</span>
         </div>
-        <div className="mt-1 text-xs text-cream-dim">AI fraud intelligence</div>
+        <div className="mt-1 text-xs text-cream-dim">Fraud monitoring</div>
       </div>
 
       <nav className="mt-8 flex flex-1 flex-col gap-1">

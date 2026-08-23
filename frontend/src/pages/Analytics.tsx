@@ -10,6 +10,20 @@ const SEVERITY_COLORS: Record<string, string> = {
   CRITICAL: '#8f3620',
 }
 
+const STATUS_ORDER = ['NEW', 'ACKNOWLEDGED', 'RESOLVED', 'FALSE_POSITIVE'] as const
+const STATUS_LABELS: Record<string, string> = {
+  NEW: 'New',
+  ACKNOWLEDGED: 'Acknowledged',
+  RESOLVED: 'Resolved',
+  FALSE_POSITIVE: 'False positive',
+}
+const STATUS_COLORS: Record<string, string> = {
+  NEW: '#C2542E',
+  ACKNOWLEDGED: '#E3A857',
+  RESOLVED: '#7A9471',
+  FALSE_POSITIVE: '#9B9384',
+}
+
 export function Analytics() {
   const [incidents, setIncidents] = useState<Incident[]>([])
 
@@ -33,10 +47,12 @@ export function Analytics() {
   }, [incidents])
 
   const statusBreakdown = useMemo(() => {
-    const counts: Record<string, number> = {}
+    const counts: Record<string, number> = { NEW: 0, ACKNOWLEDGED: 0, RESOLVED: 0, FALSE_POSITIVE: 0 }
     for (const i of incidents) counts[i.status] = (counts[i.status] ?? 0) + 1
     return counts
   }, [incidents])
+
+  const totalIncidents = incidents.length
 
   return (
     <div className="mx-auto max-w-6xl px-8 py-10">
@@ -80,16 +96,38 @@ export function Analytics() {
       </div>
 
       <div className="mt-6 rounded-xl border border-ink-line bg-ink-raised p-5">
-        <div className="text-sm font-medium text-cream">By status</div>
-        <div className="mt-3 flex gap-6">
-          {Object.entries(statusBreakdown).map(([status, count]) => (
-            <div key={status}>
-              <div className="font-display text-2xl text-cream">{count}</div>
-              <div className="text-xs text-cream-dim">{status.replace('_', ' ')}</div>
+        <div className="text-sm font-medium text-cream">Incidents by status</div>
+        {totalIncidents === 0 ? (
+          <div className="mt-3 text-sm text-cream-dim">No incidents yet.</div>
+        ) : (
+          <>
+            <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-ink">
+              {STATUS_ORDER.map((status) => {
+                const count = statusBreakdown[status] ?? 0
+                if (count === 0) return null
+                const widthPct = (count / totalIncidents) * 100
+                return (
+                  <div
+                    key={status}
+                    style={{ width: `${widthPct}%`, backgroundColor: STATUS_COLORS[status] }}
+                    title={`${STATUS_LABELS[status]}: ${count}`}
+                  />
+                )
+              })}
             </div>
-          ))}
-          {incidents.length === 0 && <div className="text-sm text-cream-dim">No incidents yet.</div>}
-        </div>
+            <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+              {STATUS_ORDER.map((status) => (
+                <div key={status} className="flex items-center gap-2">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: STATUS_COLORS[status] }} />
+                  <div>
+                    <div className="font-display text-xl text-cream">{statusBreakdown[status] ?? 0}</div>
+                    <div className="text-xs text-cream-dim">{STATUS_LABELS[status]}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
       </div>
     </div>
   )

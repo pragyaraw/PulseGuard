@@ -124,7 +124,7 @@ export function IncidentDetailPage() {
         ))}
       </div>
 
-      <div className="mt-8 grid grid-cols-2 gap-6">
+      <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="rounded-xl border border-ink-line bg-ink-raised p-5">
           <div className="text-sm font-medium text-cream">Evidence</div>
           <div className="mt-2">

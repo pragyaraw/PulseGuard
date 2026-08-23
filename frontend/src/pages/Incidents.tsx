@@ -61,7 +61,7 @@ export function Incidents() {
             {incidents.map((i) => (
               <tr key={i.id} className="hover:bg-ink-raised">
                 <td className="px-4 py-3">
-                  <Link to={`/incidents/${i.id}`} className="font-mono text-xs text-amber hover:underline">
+                  <Link to={`/incidents/${i.id}`} className="font-mono text-xs text-amber underline decoration-amber/40 underline-offset-2 hover:decoration-amber">
                     {i.id}
                   </Link>
                 </td>

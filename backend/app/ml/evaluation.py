@@ -167,6 +167,14 @@ def evaluate_track(
 
     latency = None
     if events:
+        # This measures delay WITHIN this offline evaluation run: minutes
+        # between a synthetic fraud burst's injected start time and the
+        # first held-out window that got flagged, averaged across detected
+        # bursts. It is a real, meaningful number -- not a placeholder --
+        # but it comes from a controlled synthetic replay, not a live,
+        # continuously-running production detector. Label it accordingly
+        # wherever it's displayed (e.g. "detection delay, synthetic test"),
+        # not as live transaction latency.
         latencies = []
         for event in events:
             if event.event_type != EventType.FRAUD_BURST:
