@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { AlertCircle, Loader2 } from 'lucide-react'
 import { api } from '../services/api'
 import type { Incident } from '../types/api'
 
@@ -26,10 +27,22 @@ const STATUS_COLORS: Record<string, string> = {
 
 export function Analytics() {
   const [incidents, setIncidents] = useState<Incident[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    api.incidents().then(setIncidents)
-  }, [])
+  const load = () => {
+    setLoading(true)
+    api
+      .incidents()
+      .then((list) => {
+        setIncidents(list)
+        setError(null)
+      })
+      .catch(() => setError('Unable to load incidents. Check that the backend is running, then retry.'))
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(load, [])
 
   const severityBreakdown = useMemo(() => {
     const counts: Record<string, number> = { LOW: 0, MEDIUM: 0, HIGH: 0, CRITICAL: 0 }
@@ -59,6 +72,23 @@ export function Analytics() {
       <h1 className="font-display text-2xl font-medium text-cream">Analytics</h1>
       <p className="mt-1 text-sm text-cream-dim">Breakdown of every incident PulseGuard has raised so far.</p>
 
+      {error && (
+        <div className="mt-4 flex items-center gap-2 rounded-lg border border-ember/30 bg-ember/10 px-4 py-2.5 text-sm text-ember">
+          <AlertCircle size={15} />
+          {error}
+          <button onClick={load} className="ml-auto underline decoration-ember/40 underline-offset-2">
+            Retry
+          </button>
+        </div>
+      )}
+      {loading && !error && (
+        <div className="mt-6 flex items-center gap-2 text-sm text-cream-dim">
+          <Loader2 size={15} className="animate-spin" /> Loading analytics
+        </div>
+      )}
+
+      {!loading && !error && (
+      <>
       <div className="mt-6 grid grid-cols-2 gap-6">
         <div className="rounded-xl border border-ink-line bg-ink-raised p-5">
           <div className="text-sm font-medium text-cream">Incidents by severity</div>
@@ -129,6 +159,8 @@ export function Analytics() {
           </>
         )}
       </div>
+      </>
+      )}
     </div>
   )
 }

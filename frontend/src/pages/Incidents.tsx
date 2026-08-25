@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { AlertCircle, Loader2 } from 'lucide-react'
 import { api } from '../services/api'
 import { SeverityBadge, StatusBadge } from '../components/SeverityBadge'
 import { useLiveEvents } from '../hooks/useLiveEvents'
@@ -11,11 +12,18 @@ export function Incidents() {
   const [incidents, setIncidents] = useState<Incident[]>([])
   const [filter, setFilter] = useState('ALL')
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
-    const data = await api.incidents(filter === 'ALL' ? undefined : filter)
-    setIncidents(data)
-    setLoading(false)
+    try {
+      const data = await api.incidents(filter === 'ALL' ? undefined : filter)
+      setIncidents(data)
+      setError(null)
+    } catch (e) {
+      setError('Unable to load incidents. Check that the backend is running, then retry.')
+    } finally {
+      setLoading(false)
+    }
   }, [filter])
 
   useEffect(() => {
@@ -45,6 +53,21 @@ export function Incidents() {
         </div>
       </div>
 
+      {error && (
+        <div className="mt-4 flex items-center gap-2 rounded-lg border border-ember/30 bg-ember/10 px-4 py-2.5 text-sm text-ember">
+          <AlertCircle size={15} />
+          {error}
+          <button onClick={refresh} className="ml-auto underline decoration-ember/40 underline-offset-2">
+            Retry
+          </button>
+        </div>
+      )}
+      {loading && !error && (
+        <div className="mt-6 flex items-center gap-2 text-sm text-cream-dim">
+          <Loader2 size={15} className="animate-spin" /> Loading incidents
+        </div>
+      )}
+      {!loading && !error && (
       <div className="mt-6 overflow-hidden rounded-xl border border-ink-line">
         <table className="w-full text-left text-sm">
           <thead className="bg-ink-raised text-xs uppercase tracking-wide text-cream-dim">
@@ -74,7 +97,7 @@ export function Incidents() {
                 <td className="px-4 py-3"><StatusBadge status={i.status} /></td>
               </tr>
             ))}
-            {!loading && incidents.length === 0 && (
+            {incidents.length === 0 && (
               <tr>
                 <td colSpan={6} className="px-4 py-8 text-center text-cream-dim">
                   No incidents match this filter.
@@ -84,6 +107,7 @@ export function Incidents() {
           </tbody>
         </table>
       </div>
+      )}
     </div>
   )
 }

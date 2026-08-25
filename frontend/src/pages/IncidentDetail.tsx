@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { ArrowLeft, Check, Loader2, X } from 'lucide-react'
+import { AlertCircle, ArrowLeft, Check, Loader2, X } from 'lucide-react'
 import { api } from '../services/api'
 import { SeverityBadge, StatusBadge } from '../components/SeverityBadge'
 import type { IncidentDetail } from '../types/api'
@@ -37,18 +37,26 @@ export function IncidentDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const [incident, setIncident] = useState<IncidentDetail | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [explanation, setExplanation] = useState<string | null>(null)
   const [explanationSource, setExplanationSource] = useState<string | null>(null)
   const [loadingExplanation, setLoadingExplanation] = useState(false)
+  const [explanationError, setExplanationError] = useState<string | null>(null)
   const [updating, setUpdating] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
 
   const refresh = useCallback(async () => {
     if (!id) return
-    const detail = await api.incidentDetail(id)
-    setIncident(detail)
-    if (detail.explanation) {
-      setExplanation(detail.explanation)
-      setExplanationSource(detail.explanation_source)
+    try {
+      const detail = await api.incidentDetail(id)
+      setIncident(detail)
+      setLoadError(null)
+      if (detail.explanation) {
+        setExplanation(detail.explanation)
+        setExplanationSource(detail.explanation_source)
+      }
+    } catch {
+      setLoadError('Unable to load this incident. Check that the backend is running, then retry.')
     }
   }, [id])
 
@@ -59,10 +67,13 @@ export function IncidentDetailPage() {
   async function loadExplanation() {
     if (!id) return
     setLoadingExplanation(true)
+    setExplanationError(null)
     try {
       const resp = await api.incidentExplanation(id)
       setExplanation(resp.explanation)
       setExplanationSource(resp.source)
+    } catch {
+      setExplanationError('Unable to generate an explanation right now.')
     } finally {
       setLoadingExplanation(false)
     }
@@ -71,17 +82,39 @@ export function IncidentDetailPage() {
   async function updateStatus(status: string) {
     if (!id) return
     setUpdating(status)
+    setActionError(null)
     try {
       await api.updateIncidentStatus(id, status)
       await refresh()
+    } catch {
+      setActionError('That action did not go through. Check the backend and try again.')
     } finally {
       setUpdating(null)
     }
   }
 
-  if (!incident) {
-    return <div className="px-8 py-10 text-cream-dim">Loading…</div>
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-4xl px-8 py-10">
+        <div className="flex items-center gap-2 rounded-lg border border-ember/30 bg-ember/10 px-4 py-2.5 text-sm text-ember">
+          <AlertCircle size={15} />
+          {loadError}
+          <button onClick={refresh} className="ml-auto underline decoration-ember/40 underline-offset-2">
+            Retry
+          </button>
+        </div>
+      </div>
+    )
   }
+
+  if (!incident) {
+    return (
+      <div className="flex items-center gap-2 px-8 py-10 text-sm text-cream-dim">
+        <Loader2 size={15} className="animate-spin" /> Loading
+      </div>
+    )
+  }
+
 
   return (
     <div className="mx-auto max-w-4xl px-8 py-10">
@@ -111,7 +144,7 @@ export function IncidentDetailPage() {
         <div className="font-display text-4xl font-medium text-amber">{incident.risk_score}<span className="text-lg text-cream-dim">/100</span></div>
       </div>
 
-      <div className="mt-6 flex gap-2">
+      <div className="mt-6 flex flex-wrap items-center gap-2">
         {STATUS_ACTIONS.filter((a) => a.status !== incident.status).map((a) => (
           <button
             key={a.status}
@@ -122,6 +155,11 @@ export function IncidentDetailPage() {
             {updating === a.status ? <Loader2 size={14} className="inline animate-spin" /> : a.label}
           </button>
         ))}
+        {actionError && (
+          <span className="flex items-center gap-1.5 text-xs text-ember">
+            <AlertCircle size={13} /> {actionError}
+          </span>
+        )}
       </div>
 
       <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2">
@@ -183,6 +221,11 @@ export function IncidentDetailPage() {
             {loadingExplanation && <Loader2 size={14} className="animate-spin" />}
             Explain this incident
           </button>
+        )}
+        {explanationError && (
+          <div className="mt-2 flex items-center gap-1.5 text-xs text-ember">
+            <AlertCircle size={13} /> {explanationError}
+          </div>
         )}
       </div>
     </div>

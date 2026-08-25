@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CheckCircle2, Loader2, MessageSquareText, XCircle } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Loader2, MessageSquareText, XCircle } from 'lucide-react'
 import { api } from '../services/api'
 import { SeverityBadge, StatusBadge } from '../components/SeverityBadge'
 import type { IncidentDetail } from '../types/api'
@@ -22,22 +22,31 @@ function nextStep(incident: IncidentDetail): string {
 export function Copilot() {
   const [incidents, setIncidents] = useState<IncidentDetail[]>([])
   const [listLoading, setListLoading] = useState(true)
+  const [listError, setListError] = useState<string | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detail, setDetail] = useState<IncidentDetail | null>(null)
   const [explanation, setExplanation] = useState<string | null>(null)
   const [source, setSource] = useState<string | null>(null)
   const [showEvidence, setShowEvidence] = useState(false)
   const [loadingExplanation, setLoadingExplanation] = useState(false)
+  const [explanationError, setExplanationError] = useState<string | null>(null)
   const [updating, setUpdating] = useState<ActionKey | null>(null)
 
-  useEffect(() => {
-    api.incidents().then(async (list) => {
-      const details = await Promise.all(list.slice(0, 20).map((i) => api.incidentDetail(i.id)))
-      setIncidents(details)
-      setListLoading(false)
-      if (details.length > 0) setSelectedId(details[0].id)
-    })
-  }, [])
+  const loadIncidents = () => {
+    setListLoading(true)
+    setListError(null)
+    api
+      .incidents()
+      .then(async (list) => {
+        const details = await Promise.all(list.slice(0, 20).map((i) => api.incidentDetail(i.id)))
+        setIncidents(details)
+        if (details.length > 0) setSelectedId(details[0].id)
+      })
+      .catch(() => setListError('Unable to load incidents. Check that the backend is running, then retry.'))
+      .finally(() => setListLoading(false))
+  }
+
+  useEffect(loadIncidents, [])
 
   useEffect(() => {
     if (!selectedId) return
@@ -51,10 +60,13 @@ export function Copilot() {
   async function loadExplanation() {
     if (!selectedId) return
     setLoadingExplanation(true)
+    setExplanationError(null)
     try {
       const resp = await api.incidentExplanation(selectedId)
       setExplanation(resp.explanation)
       setSource(resp.source)
+    } catch {
+      setExplanationError('Unable to generate an explanation right now.')
     } finally {
       setLoadingExplanation(false)
     }
@@ -68,6 +80,8 @@ export function Copilot() {
       const refreshed = await api.incidentDetail(selectedId)
       setIncidents((prev) => prev.map((i) => (i.id === selectedId ? refreshed : i)))
       setDetail(refreshed)
+    } catch {
+      setExplanationError('That action did not go through. Check the backend and try again.')
     } finally {
       setUpdating(null)
     }
@@ -82,6 +96,16 @@ export function Copilot() {
         Pick an incident to see what the detector found and why. The copilot explains the result
         that is already there. It does not make a new fraud decision.
       </p>
+
+      {listError && (
+        <div className="mt-4 flex items-center gap-2 rounded-lg border border-ember/30 bg-ember/10 px-4 py-2.5 text-sm text-ember">
+          <AlertCircle size={15} />
+          {listError}
+          <button onClick={loadIncidents} className="ml-auto underline decoration-ember/40 underline-offset-2">
+            Retry
+          </button>
+        </div>
+      )}
 
       <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-3">
         <div className="md:col-span-1 rounded-xl border border-ink-line bg-ink-raised">
@@ -140,6 +164,11 @@ export function Copilot() {
                     >
                       Explain detection
                     </button>
+                  )}
+                  {explanationError && (
+                    <div className="mt-2 flex items-center gap-1.5 text-xs text-ember">
+                      <AlertCircle size={13} /> {explanationError}
+                    </div>
                   )}
                 </div>
 

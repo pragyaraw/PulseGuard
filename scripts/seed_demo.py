@@ -38,6 +38,20 @@ def main():
             db.add(Merchant(id=settings.default_merchant_id, name=settings.default_merchant_name))
             db.commit()
 
+        from app.services.data_access import transaction_count
+        existing = transaction_count(db, settings.default_merchant_id)
+        if existing > 0:
+            print(
+                f"\n{settings.default_merchant_id} already has {existing} transactions -- "
+                "seeding again would crash on duplicate transaction IDs (they're generated "
+                "starting from 0 each run). Nothing changed."
+            )
+            print(
+                "To reseed from scratch: truncate transactions, incidents, detection_results, "
+                "evaluation_runs, and audit_logs for this merchant, then rerun this script."
+            )
+            return
+
         model_registry.delete_model(settings.default_merchant_id)  # force a clean refit on fresh demo data
 
         print("[3/6] Generating ~21 days of transaction history (baseline + legit spikes + fraud bursts)...")
@@ -56,10 +70,11 @@ def main():
         print(f"      {result['windows_scored']} windows scored, {result['new_incidents']} incidents created")
 
         print("[6/6] Running evaluation harness (synthetic stress track)...")
-        from app.ml.evaluation import run_synthetic_stress_evaluation
-        eval_result = run_synthetic_stress_evaluation()
-        m = eval_result["metrics"]
-        print(f"      precision={m.precision} recall={m.recall} f1={m.f1} fpr={m.false_positive_rate}")
+        from app.services.evaluation_service import compute_and_persist_evaluation
+        eval_result = compute_and_persist_evaluation(db, settings.default_merchant_id, force=True)
+        m = eval_result["synthetic_stress"]["metrics"]
+        print(f"      precision={m['precision']} recall={m['recall']} f1={m['f1']} fpr={m['false_positive_rate']}")
+        print(f"      saved as an EvaluationRun row -- dashboard precision/FPR will be populated")
 
     finally:
         db.close()
