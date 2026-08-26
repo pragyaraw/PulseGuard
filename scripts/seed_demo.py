@@ -15,7 +15,25 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
+# Finds the directory that actually contains the `app` package, checking
+# both plausible layouts rather than assuming one: local dev has
+# <project_root>/scripts/seed_demo.py needing <project_root>/backend, while
+# the Docker container mounts this file at /app/scripts/seed_demo.py, where
+# the `app` package sits directly at /app (one level shallower -- backend/'s
+# own contents become the container's /app, not a subdirectory of it). A
+# fixed parents[N] hop breaks the moment it's run in the layout it wasn't
+# written for, which is exactly what happened here once scripts/ started
+# being mounted into the container instead of living only on the host.
+_here = Path(__file__).resolve().parent
+for _candidate in (_here.parent / "backend", _here.parent):
+    if (_candidate / "app" / "__init__.py").exists():
+        sys.path.insert(0, str(_candidate))
+        break
+else:
+    raise RuntimeError(
+        f"Could not find the 'app' package from {_here} in either "
+        f"{_here.parent / 'backend'} or {_here.parent} -- layout assumption broken."
+    )
 
 from app.config import get_settings
 from app.database.session import Base, SessionLocal, engine

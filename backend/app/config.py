@@ -15,6 +15,12 @@ class Settings(BaseSettings):
 
     window_minutes: int = 5
 
+    # See app/workers/celery_app.py for why this exists. False (default) for
+    # docker-compose local dev, which runs a real Celery worker container.
+    # True for the free single-service deployment path (Render web service),
+    # set via the CELERY_EAGER env var.
+    celery_eager: bool = False
+
     # LLM explainer config — all optional. If none are set, the deterministic
     # evidence-based explainer is used, which is required to work with no key.
     llm_provider: str = "none"  # "anthropic" | "openai" | "gemini" | "none"

@@ -41,6 +41,7 @@ services:
       DATA_DIR: /app/data
     volumes:
       - ./data:/app/data
+      - ./scripts:/app/scripts
     ports:
       - "8000:8000"
     depends_on:

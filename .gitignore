@@ -9,3 +9,4 @@ data/processed/*.pkl
 dist/
 build/
 *.log
+frontend/tsconfig.tsbuildinfo

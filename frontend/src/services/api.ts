@@ -8,7 +8,14 @@ import type {
   Transaction,
 } from '../types/api'
 
-const BASE = '/api'
+// Local Docker Compose serves the frontend through nginx, which proxies
+// /api and /ws to the backend container, so a relative path works there.
+// Vercel only serves the static build -- there's no proxy -- so a deployed
+// frontend needs the backend's actual URL, set at build time via
+// VITE_API_BASE_URL / VITE_WS_BASE_URL. Falls back to the relative path
+// when those aren't set, so local dev and Docker keep working unchanged.
+const BASE = `${import.meta.env.VITE_API_BASE_URL ?? ''}/api`
+const WS_BASE = import.meta.env.VITE_WS_BASE_URL ?? null
 const DEFAULT_MERCHANT = 'acme-commerce'
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -77,6 +84,7 @@ export const api = {
 }
 
 export function liveEventsUrl(): string {
+  if (WS_BASE) return `${WS_BASE}/ws/live?merchant_id=${DEFAULT_MERCHANT}`
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
   return `${proto}://${window.location.host}/ws/live?merchant_id=${DEFAULT_MERCHANT}`
 }
