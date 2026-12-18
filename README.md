@@ -1,131 +1,268 @@
 # PulseGuard
 
-**Stop merchants losing money to fraud-driven transaction bursts — without crying wolf on their best sales days.**
+**Detects fraud-driven transaction bursts in a merchant's payment stream, without flagging ordinary flash sales.**
 
-Built for Razorpay's "AI Risk Manager" hackathon track. Defense-only: this is a detector, not an attack tool, and nothing in it reveals exploitable thresholds.
+A card-testing attack and a legitimate sales rush both look like a sudden jump in volume. A simple volume alarm fires on both, or on neither. PulseGuard learns the merchant's normal hourly and weekly rhythm, then raises an incident only when **two independent signals agree**: the transaction count is statistically unusual for that time slot, **and** the distribution of order values has changed shape.
 
-## Problem
+> Defense-only: it is a merchant-side detector. It consumes transactions and produces a risk score, an incident and an explanation.
 
-A card-testing attack or a bot-driven checkout flood looks, at a glance, like the merchant just got busy. A naive volume alarm can't tell a fraud burst from a flash sale, so it either stays silent during the attack or fires constantly during every legitimate rush — and false declines are not a minor cost: industry estimates (Javelin Strategy research, widely cited in ecommerce fraud-prevention analyses) put a wrongly declined good customer as roughly 13x costlier than the fraud itself, since a large share of declined orders turn out to be real shoppers, not fraudsters.
+## Key features
 
-## Why now
+- **Seasonality-aware count model.** Expected volume per 5-minute window is fit on hour-of-day and day-of-week (cyclic features). It auto-selects Poisson or Negative Binomial using a Pearson dispersion check, and scores each window by tail probability rather than a fixed threshold.
+- **Value-distribution shift test.** A two-sample Kolmogorov-Smirnov test compares each window's order values with a trailing baseline of earlier transactions.
+- **Dual-gate decision.** An alert needs `tail probability < 0.01` and `KS p-value < 0.05`. The 0-100 risk score is `100 × min(count component, value component)`, so one strong signal alone cannot produce a high score.
+- **Incident workflow.** Incidents have severity, status (`NEW`, `ACKNOWLEDGED`, `RESOLVED`, `FALSE_POSITIVE`) and an audit trail.
+- **Evidence-only explanations.** A deterministic template explains every incident from its stored numbers. Optionally, Anthropic, OpenAI or Gemini rephrases the same evidence. The model never makes the fraud decision and any failure falls back to the template.
+- **Live dashboard.** Celery tasks publish events to Redis pub/sub, and a FastAPI WebSocket relays them to the browser, which reconnects automatically.
+- **Evaluation harness.** Chronological train/validation/test split, ground-truth injected events, ablation against two baselines, and a configurable cost-of-errors estimate.
+- **Simulators.** Buttons that inject a fraud burst or a flash sale into the live stream.
 
-India's National Cyber Crime Reporting Portal logged about 2.6 lakh fraud complaints in 2021, rising to roughly 28 lakh by 2025 — the rupee value behind those complaints grew even faster, from ₹551 crore to nearly ₹23,000 crore over the same stretch. AI-enabled fraud is scaling faster than manual review can follow.
+## Results
 
-## Product
+Synthetic stress test: 21 days of generated traffic, chronological 60/20/20 split, model fit on the training period only. 8 fraud bursts and 5 legitimate spikes were injected into the **test period only**. Seed `7`, single run.
 
-PulseGuard learns a merchant's normal transaction rhythm — by hour of day and day of week — and flags a window only when **two independent signals both fire**: the volume is statistically surprising *and* the order-value distribution has shifted shape. A flash sale trips the first signal alone and is correctly left alone. A card-testing burst trips both and gets flagged, with the evidence attached.
-
-## Architecture
-
-```
-Transactions/CSV or synthetic generator
-        │
-        ▼
-Redis rolling counters ── live per-window transaction counts
-        │
-        ▼
-Celery worker ── windows the stream, scores every window
-        │
-        ├──▶ Seasonality baseline (Negative Binomial / Poisson,
-        │     auto-selected via an overdispersion check)
-        │     → tail probability of the observed count
-        │
-        └──▶ Value-distribution shift (two-sample KS test vs.
-              a trailing baseline sample) → KS statistic, p-value
-        │
-        ▼
-Dual-gate decision ── alert only if BOTH signals pass their
-        │              significance threshold
-        ▼
-PostgreSQL incident + audit trail
-        │
-        ├──▶ Evidence-based explainer (deterministic, or an LLM
-        │     that phrases the same evidence — never re-decides fraud)
-        │
-        └──▶ React dashboard (live over WebSocket via Redis pub/sub)
-```
-
-## Detection methodology
-
-1. **Seasonality baseline.** Transaction counts per 5-minute window are modeled as a function of hour-of-day and day-of-week (cyclic-encoded). A Poisson GLM is fit first; if the Pearson dispersion ratio exceeds 1.5 (real transaction data almost always is overdispersed), the model is refit as a Negative Binomial via MLE. Each window's observed count gets a tail probability under the fitted distribution — not a fixed threshold.
-2. **Value-distribution shift.** A two-sample Kolmogorov-Smirnov test compares the window's raw order values against a trailing baseline sample. The KS statistic (not `1 - p`) drives the continuous risk-score component; p-values are uniform under the null and were found, during testing, to make the risk score noisy on windows the binary gate correctly left un-flagged — see "What broke" below.
-3. **Dual gate.** A window is flagged only if the count is statistically anomalous (default: tail probability < 0.01) **and** the value distribution has shifted (KS p-value < 0.05). The continuous risk score (0-100) is `100 × min(count_component, value_component)` — a single strong signal on only one axis is capped low by design, mirroring the gate logic continuously rather than just at the threshold.
-
-## Dataset
-
-- **Synthetic generator** (primary, fully verified in this repo): a non-homogeneous Poisson process with realistic daily/weekly seasonality, plus controllable legitimate-demand-spike and fraud-burst injection with known ground truth. This is what every number in this README comes from.
-- **Kaggle Credit Card Fraud Detection CSV** (real-label track, optional): drop it at `data/raw/creditcard.csv` to enable a second evaluation track against genuine fraud labels. This sandbox couldn't fetch it directly — Kaggle isn't reachable from the environment this was built in — so the loader and evaluation path are implemented and tested against the expected schema, but the actual real-label numbers haven't been produced by us. That dataset's frauds are also scattered card-level fraud rather than temporally clustered bursts, so recall there is expected to run lower than the synthetic track — that's the dataset's shape, not a detector weakness.
-
-## Evaluation — real numbers, held-out test split only
-
-Strict chronological train (60%) → validation (20%) → test (20%) split. The seasonality model is fit only on train; every number below is from the test period, generated once and reported as-is.
-
-**Synthetic stress test** (21 days baseline, 8 held-out fraud bursts + 5 held-out legitimate spikes injected into the test period only):
-
-| Metric | Value |
-|---|---|
-| Precision | 0.468 |
-| Recall | 0.800 |
-| F1 | 0.591 |
-| PR-AUC | 0.382 |
-| False-positive rate | 0.043 |
-| Detection latency | 4.25 min (avg, from burst start to first flag) |
-
-44 true positives, 50 false positives, 11 false negatives, out of 55 injected event-windows across 1,210 test windows.
-
-### Ablation
-
-| Model | Precision | Recall | FPR | Alerts |
+| Model | Precision | Recall | False-positive rate | Alerts |
 |---|---:|---:|---:|---:|
-| Naive global threshold (mean + 3σ, no seasonality) | 0.228 | 0.836 | 0.135 | 202 |
-| Seasonality-aware (count anomaly only) | 0.207 | 0.909 | 0.166 | 242 |
-| **Dual-gate (count anomaly + value shift)** | **0.468** | **0.800** | **0.043** | **94** |
+| Global threshold (mean + 3σ, no seasonality) | 0.228 | 0.836 | 0.135 | 202 |
+| Seasonal count anomaly only | 0.207 | 0.909 | 0.166 | 242 |
+| **Seasonal count + value shift (PulseGuard)** | **0.468** | **0.800** | **0.043** | **94** |
 
-The seasonality-only row is *not* a stepping stone to the dual-gate result — it has worse precision than the naive baseline. Being smarter about volume alone doesn't help if you still can't tell a flash sale from a fraud burst; the value-shift gate is what actually earns the precision improvement, cutting alert volume in more than half versus naive while holding recall at 0.80.
+F1 0.591, PR-AUC 0.382, average detection delay 4.25 minutes (offline replay, not live latency). Confusion counts: 44 TP, 50 FP, 11 FN across 1,210 test windows.
 
-### The cost of being wrong
+These numbers come from generated data whose fraud pattern was designed to be detectable. They show that the detection logic works, not how it would perform on real merchants. See [Limitations](#limitations).
 
-At the operating threshold above: 50 false positives × ₹150 illustrative review cost = ₹7,500; 11 missed bursts × ₹25,000 illustrative exposure estimate = ₹275,000. Both inputs are configurable merchant assumptions, not hardcoded constants — the point is to make the trade-off space visible, including the uncomfortable fact that missed-burst exposure currently dominates the cost, which is an argument for loosening the gate (accepting more false positives) if a merchant's real review cost is lower than the illustrative default.
+## System architecture
 
-## What broke, and how we got out
+```mermaid
+flowchart LR
+    SIM[Simulators and seed script] -->|transactions| API
+    UI[React dashboard] -->|REST| API[FastAPI]
+    API -->|enqueue task| BROKER[(Redis)]
+    BROKER --> WORKER[Celery worker]
+    WORKER --> ENGINE
 
-Four real things went wrong while building this, in the order we found them:
+    subgraph ENGINE[Detection engine]
+        direction TB
+        W[5-minute windowing] --> S[Seasonality baseline<br/>Poisson or Negative Binomial]
+        W --> K[KS test vs trailing baseline]
+        S --> G{Dual gate}
+        K --> G
+    end
 
-1. **The risk score was noisy on windows the gate correctly left alone.** The continuous risk score originally used `1 - p_value` from the KS test as its value-shift component. Under a true null, p-values are uniform on [0, 1], so `1 - p_value` swings across the full range even when nothing has shifted — a legitimate demand spike could show risk score 84 (reading "CRITICAL") while the binary gate correctly reported no alert, because the gate used the p-value threshold directly while the score used a noisy transform of the same number. Fixed by switching the score component to the KS statistic itself — a direct effect-size measure, not a significance draw — while keeping the p-value for the actual gate decision.
-2. **A per-window scoring loop was O(n²) and timed out.** Re-filtering the full raw transaction dataframe for every window's trailing baseline sample was fine for one detection run, but a 25-combination threshold grid search over ~1,200 windows hit the sandbox's command timeout. Fixed with a sorted-array + binary-search scoring path (`score_all`), cutting a full evaluation run from timing out to under 5 seconds.
-3. **The evaluation harness made the naive baseline look artificially competitive.** The first version only injected fraud bursts into the held-out test period — no legitimate spikes — so the naive global-threshold ablation never got tested on the exact case it's bad at. Its precision looked close to the dual-gate model's. Fixed by injecting both event types into the test period; the naive baseline's precision dropped from ~0.96 to 0.23 once it actually had to face a flash sale, which is the real, honest number.
-4. **Celery tasks silently wrote to the wrong database in tests.** Tasks opened sessions via a direct `from app.database.session import SessionLocal` import, binding to the production engine at import time. Tests that override FastAPI's `get_db` dependency never reached the Celery task's own session, causing a foreign-key violation when a test-only merchant didn't exist in the real Postgres instance. Fixed by having tasks reference the session module and look up `SessionLocal` at call time, so a test can monkeypatch the module attribute and have it actually take effect.
+    ENGINE -->|results, incidents, audit log| PG[(PostgreSQL)]
+    ENGINE -->|window counters, events| BROKER
+    BROKER -->|pub/sub| WS[WebSocket /ws/live]
+    WS --> UI
+    API -->|explanation| EXP[Explainer<br/>deterministic or LLM]
+    PG --> API
+```
 
-We also ran a validation-split grid search over the two gate thresholds; the combination with the best F1 *on validation* (0.64) scored worse on the actual held-out test (0.52) than the original conventional significance levels (0.59). With only ~10 injected validation events, the sweep was small-sample noise, not a real signal — so the shipped thresholds are the original `count_alpha=0.01, value_alpha=0.05`, not the validation-preferred pair. That negative result is reported here rather than discarded.
+**Request flow for a simulated fraud burst:** the API dispatches a Celery task and waits for the result (up to 120 s). The task inserts the generated transactions, bumps the per-window Redis counters, scores any windows not yet scored, writes incidents, and publishes `incident_created` and `detection_run_complete` events. The browser receives them over the WebSocket and refreshes.
+
+**Design choices**
+
+- **Count model plus distribution test, not one anomaly score.** The two signals answer different questions (how much traffic, and what kind), and requiring both is what separates a flash sale from a card-testing burst.
+- **Redis for two things:** Celery broker and result backend, plus live pub/sub and per-window rolling counters for the dashboard.
+- **PostgreSQL is the system of record** for transactions, window results, incidents and audit entries.
+- **Celery eager mode** (`CELERY_EAGER=true`) runs tasks inline so the app can be hosted on free tiers that do not offer background workers. See [DEPLOY.md](DEPLOY.md).
 
 ## Tech stack
 
-React + TypeScript + Vite + Tailwind + Recharts · FastAPI + Pydantic + SQLAlchemy · PostgreSQL · Redis · Celery · Docker Compose · pandas/numpy/scipy/statsmodels/scikit-learn · optional Anthropic/OpenAI/Gemini explainer with a required deterministic fallback.
+| Layer | Technology | Role |
+|---|---|---|
+| Language | Python 3.12, TypeScript | Backend and detection engine, frontend |
+| Backend | FastAPI, Pydantic, SQLAlchemy 2 | REST API, validation, ORM |
+| Statistics | statsmodels, SciPy, pandas, NumPy, scikit-learn | GLM fits, KS test, windowing, PR curve and AUC |
+| Async | Celery, Redis | Background detection and simulation tasks, pub/sub, counters |
+| Database | PostgreSQL 16 | Persistent storage |
+| Frontend | React 18, Vite, Tailwind CSS, Recharts, React Router | Dashboard |
+| Infrastructure | Docker Compose, nginx | Local stack, static serving and `/api` and `/ws` proxy |
+| Optional | Anthropic, OpenAI, Gemini APIs | Rephrasing incident explanations |
+| Testing | pytest | Unit and API tests |
 
-## Setup
+## Project structure
 
-```bash
-cp .env.example .env   # fill in an LLM key only if you want the copilot to phrase explanations via an LLM; it works without one
-make demo               # builds, starts every service, seeds ~21 days of demo data, runs detection + evaluation once
+```
+.
+├── backend/
+│   ├── app/
+│   │   ├── api/             # FastAPI routers (incidents, detection, simulation, evaluation, websocket, ...)
+│   │   ├── ml/              # windowing, seasonality model, KS value shift, dual-gate detector,
+│   │   │                    #   synthetic data generator, evaluation harness
+│   │   ├── services/        # detection, evaluation, explainer, simulation, model cache
+│   │   ├── workers/         # Celery app and tasks
+│   │   ├── models/orm.py    # SQLAlchemy models
+│   │   ├── schemas/api.py   # Pydantic response models
+│   │   └── database/        # session and Redis helpers
+│   └── tests/               # 25 tests
+├── frontend/src/            # pages, components, live-events hook, API client
+├── scripts/seed_demo.py     # generates demo data, runs detection and evaluation
+├── data/                    # model cache and optional Kaggle CSV (git-ignored)
+├── docker-compose.yml
+├── render.yaml              # free-tier deployment blueprint
+└── DEPLOY.md
 ```
 
-Then open **http://localhost:3000** for the dashboard and **http://localhost:8000/docs** for the API.
+## Getting started
 
-Without Docker: see `backend/README` section below — install Postgres/Redis locally, `pip install -r backend/requirements.txt`, run `alembic`-free `Base.metadata.create_all` via `scripts/seed_demo.py`, then `uvicorn app.main:app`, `celery -A app.workers.celery_app worker`, and `npm run dev` in `frontend/`.
+### Option A: Docker Compose
 
-Run the test suite: `make test` (Docker) or `cd backend && pytest tests/ -v` (local venv). 25 tests, all passing at the time of this submission.
+Requires Docker with Compose.
 
-## Limitations — read before assuming this is production-ready
+```bash
+git clone https://github.com/pragyaraw/PulseGuard.git
+cd PulseGuard
+cp .env.example .env          # PowerShell: Copy-Item .env.example .env
+docker compose up -d --build
+docker compose ps             # wait until the backend is healthy
+docker compose exec backend python scripts/seed_demo.py
+```
 
-- **This is not production-ready**, and nothing here should be read as a claim that it is.
-- **Docker Compose is written to spec but not verified end-to-end by us.** It was built in a sandboxed environment with no Docker daemon and no Docker Hub access, so `docker compose up` itself could not be run here. Every service's actual logic (detection engine, API, database models, Celery tasks, Redis pub/sub, the frontend build) was verified by running the real services directly (a local Postgres, Redis, Celery worker, and Uvicorn process, all actually running, not mocked) rather than through Compose. Please run `make demo` in an environment with Docker available and treat the first run as a real test, not an assumption.
-- **The real-label (Kaggle) evaluation track is implemented but not run by us**, for the same networking reason — see "Dataset" above.
-- **Single-merchant MVP.** The schema supports multiple merchants; only one (`acme-commerce`) is seeded.
-- **No authentication.** The API and dashboard are wide open — fine for a local demo, not fine for anything else.
-- **The frontend bundle isn't code-split** (609KB, single chunk) — noted, not fixed, given time constraints.
-- **Ambient live traffic is triggered on demand** (`/api/simulation/start`), not a persistent background scheduler — there's no long-running process in this repo that ticks the clock forward on its own.
+- Dashboard: http://localhost:3000
+- API docs (Swagger): http://localhost:8000/docs
+- Host ports: PostgreSQL on `5433`, Redis on `6379`
 
-## Defense-only statement
+The seed script generates about 21 days of transactions with injected flash sales and fraud bursts, runs detection, and stores one evaluation run. It refuses to run twice on the same database. To start over: `docker compose down -v`.
 
-Every component here is a merchant-side detector: it consumes transaction data the merchant already has and produces a risk score and explanation. Nothing in this repository generates fraud, evades detection, or reveals a specific exploitable threshold beyond the conventional statistical significance levels already documented above.
+### Option B: Without Docker
+
+Requires Python 3.12, Node 20, a running PostgreSQL and a running Redis.
+
+```bash
+# backend (from the repo root)
+python -m venv venv && source venv/bin/activate      # Windows: venv\Scripts\activate
+pip install -r backend/requirements.txt
+export DATABASE_URL=postgresql+psycopg2://pulseguard:pulseguard_dev@localhost:5432/pulseguard
+export REDIS_URL=redis://localhost:6379/0
+python scripts/seed_demo.py                           # creates tables and seeds data
+cd backend
+celery -A app.workers.celery_app worker --loglevel=info &
+uvicorn app.main:app --port 8000
+
+# frontend (second terminal)
+cd frontend && npm install && npm run dev             # http://localhost:5173, proxies /api and /ws to :8000
+```
+
+## Configuration
+
+Copy `.env.example` to `.env`. Never commit `.env`; it is git-ignored.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DATABASE_URL` | local Postgres | SQLAlchemy URL (`postgresql+psycopg2://...`) |
+| `REDIS_URL` | `redis://localhost:6379/0` | Broker, result backend, pub/sub, counters. Use `rediss://` for TLS providers |
+| `DEFAULT_MERCHANT_ID` / `DEFAULT_MERCHANT_NAME` | `acme-commerce` / `Acme Commerce` | Demo merchant |
+| `WINDOW_MINUTES` | `5` | Window size |
+| `CELERY_EAGER` | `false` | Run tasks inline, no worker needed |
+| `LLM_PROVIDER` | `none` | `none`, `anthropic`, `openai` or `gemini` |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | empty | Only needed for the matching provider |
+| `CORS_ORIGINS` | localhost dev origins | JSON array, for example `["https://app.example.com"]` |
+| `DATA_DIR` | `<repo>/data` | Where the model cache and optional CSV live |
+
+Frontend build variables for separate hosting: `VITE_API_BASE_URL`, `VITE_WS_BASE_URL`.
+
+## API
+
+Interactive docs at `/docs`. All endpoints take an optional `merchant_id` query parameter. There is no authentication.
+
+| Method | Route | Description |
+|---|---|---|
+| GET | `/api/health` | Liveness check, returns `{"status": "ok"}` |
+| GET | `/api/dashboard/summary` | Transaction count, active incidents, latest precision and false-positive rate |
+| GET | `/api/transactions` | Recent transactions (`since`, `limit` ≤ 5000) |
+| POST | `/api/detection/run` | Score all windows not yet scored |
+| GET | `/api/detection-results` | Per-window scores (`since`, `limit`) |
+| GET | `/api/incidents` | List incidents (`status`, `limit`) |
+| GET | `/api/incidents/{id}` | Incident with gate results and audit trail |
+| PATCH | `/api/incidents/{id}` | Set status, body `{"status": "RESOLVED"}` |
+| GET | `/api/incidents/{id}/explanation` | Explanation, cached on first request |
+| POST | `/api/simulation/fraud-spike` | Inject a card-testing burst and run detection |
+| POST | `/api/simulation/legitimate-spike` | Inject a flash sale and run detection |
+| POST | `/api/simulation/start` | Append one hour of ordinary traffic |
+| GET | `/api/evaluation`, `/metrics`, `/pr-curve` | Evaluation results |
+| WS | `/ws/live` | Live events from Redis pub/sub |
+
+Example, after a simulated burst:
+
+```bash
+curl http://localhost:8000/api/incidents/PG-66A2CB/explanation
+```
+```json
+{
+  "incident_id": "PG-66A2CB",
+  "explanation": "Volume reached 12 transactions versus an expected 3 for this time window (4.6x). Median order value dropped from ₹1,454 to ₹46 (KS statistic 0.96), a real shift in order value distribution. Both detection gates passed: volume anomaly and value distribution shift. That produced a CRITICAL fraud spike alert with a risk score of 96 out of 100.",
+  "source": "deterministic"
+}
+```
+
+## Data model
+
+```mermaid
+erDiagram
+    MERCHANT ||--o{ TRANSACTION : has
+    MERCHANT ||--o{ DETECTION_RESULT : scored_for
+    MERCHANT ||--o{ INCIDENT : raised_for
+    MERCHANT ||--o{ EVALUATION_RUN : evaluated_for
+    DETECTION_RESULT ||--o| INCIDENT : triggers
+    INCIDENT ||--o{ AUDIT_LOG : records
+```
+
+- `detection_results` stores every scored window with its raw evidence (expected and observed counts, tail probability, KS statistic and p-value, both gate flags, risk score, model family).
+- `incidents` copy that evidence so an incident stays explainable on its own. Only windows where both gates passed become incidents.
+- Tables are created with `Base.metadata.create_all` at startup. Alembic is listed in the requirements, but no migrations exist yet.
+
+## Testing
+
+```bash
+docker compose exec backend python -m pytest tests/ -v      # in Docker
+cd backend && pytest tests/ -v                               # local venv
+```
+
+25 tests, all passing:
+
+- **Detection engine (13):** window gap filling, Negative Binomial selection on overdispersed data, tail probabilities, KS behaviour on tiny samples, severity bands, and that fraud bursts are mostly flagged while flash sales mostly are not.
+- **Evaluation (3):** the split has no time overlap, and the dual gate beats both baselines on precision.
+- **API (9):** health, dashboard, detection idempotency on re-run, fraud simulation creating a critical incident, status updates with audit trail, deterministic explanations, 404s.
+
+The API tests use an in-memory SQLite database and Celery in eager mode, but **they need a reachable Redis** (events and counters). Coverage has not been measured.
+
+## Engineering decisions and trade-offs
+
+- **The risk score uses the KS statistic, not `1 - p`.** The first version used `1 - p_value`. Under no real shift, p-values are uniform, so the score jumped around on windows the gate correctly ignored. The KS statistic is an effect size and does not have that problem.
+- **Fast batch scoring.** Per-window filtering of the whole dataframe was too slow for threshold sweeps. `score_all` sorts once and slices with `np.searchsorted`, which brought a full evaluation run to a few seconds (about 5 s on a 21-day stream here).
+- **Honest evaluation.** The first harness only injected fraud bursts, which made the volume-threshold baseline look good. Adding legitimate spikes to the test period exposed its false positives.
+- **A tuning attempt that was rejected.** A grid search over the two significance levels improved validation F1 (0.64 vs 0.59) but lowered test F1 (0.52 vs 0.59). With about 10 validation events it was fitting noise, so the conventional levels (0.01 and 0.05) are kept.
+- **Celery tasks look up the session factory at call time.** Importing `SessionLocal` directly bound tasks to the production engine, so tests wrote to the wrong database.
+- **Incremental, idempotent detection.** Each run only scores windows after the last stored one, so repeated runs do not create duplicate incidents.
+- **LLM output is advisory.** The prompt contains only stored evidence, and the decision is already made before any model is called.
+- **Trade-off, synchronous task calls.** Endpoints dispatch a task and block on `.get(timeout=120)`. This keeps the code simple and works in eager mode, but ties up a request while detection runs.
+- **Trade-off, evaluation is separate from live data.** The `/evaluation` page runs its own fixed-seed synthetic experiment (cached for 5 minutes in process). It does not score the transactions in your database.
+
+## Limitations
+
+- Evaluated on synthetic data only. The Kaggle credit card track is implemented (`data/raw/creditcard.csv`) but has not been run.
+- Injected fraud amounts (uniform ₹5 to ₹120) differ sharply from normal orders (median about ₹1,500), which favours the KS test. Harder attack shapes are untested.
+- The live model is fit on the first 60% of stored history, which in the demo data includes injected events.
+- The precision-recall curve ranks windows by risk score, which is not the same rule as the two-gate decision, so the headline operating point does not sit on that curve.
+- The trailing value baseline is the previous 10,080 transactions (live) or 2,000 (evaluation), not a time-based window.
+- The fitted model is cached with `pickle` in `data/processed/`. Only load files this app wrote.
+- One seeded merchant, no authentication, no rate limiting, no migrations.
+
+## Possible improvements
+
+Not implemented:
+
+- Run the real-label Kaggle track and report it next to the synthetic one
+- Harder synthetic attacks, and results averaged over many seeds
+- Add an Isolation Forest baseline for comparison
+- API authentication and rate limiting
+- Alembic migrations
+- GitHub Actions CI running the test suite with a Redis service
+
+## Deployment
+
+The project runs locally with Docker Compose (see [Getting started](#getting-started)). [DEPLOY.md](DEPLOY.md) documents a free-tier path (Vercel for the frontend, Render for the API, Neon for PostgreSQL, Upstash for Redis) that uses `CELERY_EAGER=true` instead of a separate worker. There is no public demo at the moment.
+
+## License
+
+No license file is included in this repository.
